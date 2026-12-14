@@ -452,8 +452,8 @@ mod tests {
              log_level = 4\n\
              \n\
              [network]\n\
-             naominet_jp = sdgt.arcadehub.xyz\n\
-             aime_naominet_jp = sdgt.arcadehub.xyz\n\
+             naominet_jp = auth.arcadehub.xyz\n\
+             aime_naominet_jp = auth.arcadehub.xyz\n\
              ib_naominet_jp = 127.0.0.1\n\
              \n\
              [ffb]\n\
@@ -525,7 +525,7 @@ mod tests {
         assert!(!text.contains("gateway"));
         assert!(!text.contains("primary_dns"));
 
-        assert!(text.contains("naominet_jp = sdgt.arcadehub.xyz"));
+        assert!(text.contains("naominet_jp = auth.arcadehub.xyz"));
     }
 
     #[test]
@@ -903,7 +903,7 @@ mod tests {
         let text = render_config(&dep, MiceTarget::Game);
         assert!(text.contains("naominet_jp = my.server.net"));
         assert!(text.contains("aime_naominet_jp = my.server.net"));
-        assert!(!text.contains("sdgt.arcadehub.xyz"), "with a custom server the default domain is not written");
+        assert!(!text.contains("auth.arcadehub.xyz"), "with a custom server the default domain is not written");
     }
 
     #[test]

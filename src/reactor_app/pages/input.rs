@@ -13,13 +13,34 @@ use crate::reactor_app::widgets::{binding_label, separator, settings_row, settin
 
 pub(in crate::reactor_app) const INPUT_KINDS: &[&str] = &["xinput", "dinput"];
 
+pub(in crate::reactor_app) fn device_row_allows_empty(slot: usize) -> bool {
+    slot == 1 || slot == 2
+}
+
+pub(in crate::reactor_app) fn device_row_selection(
+    devices: &[rawinput::GameDevice],
+    saved: Option<&str>,
+    saved_path: Option<&str>,
+    by_path: bool,
+    allow_empty: bool,
+) -> Option<usize> {
+    if allow_empty {
+        let set = saved.map(|s| !s.trim().is_empty()).unwrap_or(false)
+            || saved_path.map(|p| !p.trim().is_empty()).unwrap_or(false);
+        if !set {
+            return Some(0);
+        }
+        return device_selection_index(devices, saved, saved_path, by_path).map(|i| i + 1);
+    }
+    device_selection_index(devices, saved, saved_path, by_path)
+}
+
 pub(in crate::reactor_app) fn device_selection_index(
     devices: &[rawinput::GameDevice],
     saved: Option<&str>,
     saved_path: Option<&str>,
     by_path: bool,
 ) -> Option<usize> {
-    let by_name = |key: &str| devices.iter().position(|d| d.name == key);
     let by_dev_path = |key: &str| devices.iter().position(|d| d.path == key);
 
     let name = saved.map(|s| crate::storage::normalize_device_name(s.trim()));
@@ -31,7 +52,6 @@ pub(in crate::reactor_app) fn device_selection_index(
         .map(str::trim)
         .filter(|p| !p.is_empty())
         .and_then(by_dev_path)
-        .or_else(|| name.and_then(by_name))
 }
 
 /// The DirectInput bindings, as text keys of their labels; a binding's index is its slot.
@@ -324,6 +344,7 @@ impl Launcher {
                         &pad_saved,
                         &pad_path,
                         true,
+                        false,
                         3,
                     ),
                 ));
@@ -423,6 +444,7 @@ impl Launcher {
                         &cfg.wheel_device,
                         &cfg.wheel_device_path,
                         false,
+                        false,
                         0,
                     ),
                 ));
@@ -435,6 +457,7 @@ impl Launcher {
                         &cfg.pedal_device,
                         &cfg.pedal_device_path,
                         false,
+                        true,
                         1,
                     ),
                 ));
@@ -447,6 +470,7 @@ impl Launcher {
                         &cfg.shifter_device,
                         &cfg.shifter_device_path,
                         false,
+                        true,
                         2,
                     ),
                 ));
@@ -981,15 +1005,20 @@ impl Launcher {
         saved: &Option<String>,
         saved_path: &Option<String>,
         by_path: bool,
+        allow_empty: bool,
         category: usize,
     ) -> View {
-            let items: Vec<String> = self.input_devices.iter().map(|d| d.label.clone()).collect();
+            let mut items: Vec<String> = self.input_devices.iter().map(|d| d.label.clone()).collect();
+            if allow_empty {
+                items.insert(0, t!("page_input.none").to_string());
+            }
 
-            let selected = device_selection_index(
+            let selected = device_row_selection(
                 &self.input_devices,
                 saved.as_deref(),
                 saved_path.as_deref(),
                 by_path,
+                allow_empty,
             );
             let placeholder = if !self.input_devices_scanned {
                 t!("page_input.scanning_devices").to_string()
@@ -1048,6 +1077,21 @@ impl Launcher {
     }
 
     pub(in crate::reactor_app) fn apply_device_selected(&mut self, slot: usize, index: usize) {
+        if device_row_allows_empty(slot) && index == 0 {
+            match slot {
+                1 => {
+                    self.input.pedal_device = None;
+                    self.input.pedal_device_path = None;
+                }
+                _ => {
+                    self.input.shifter_device = None;
+                    self.input.shifter_device_path = None;
+                }
+            }
+            self.save_input();
+            return;
+        }
+        let index = if device_row_allows_empty(slot) { index - 1 } else { index };
         if let Some(d) = self.input_devices.get(index) {
 
             let name = d.name.clone();
@@ -1244,76 +1288,59 @@ impl Launcher {
 
 #[cfg(test)]
 mod tests {
+    use super::device_row_allows_empty;
+    use super::device_row_selection;
     use super::device_selection_index;
     use crate::rawinput::GameDevice;
 
+    const ID_0: &str = "0E55C130-1D4A-11CF-88CB-000000000001";
+    const ID_1: &str = "0E55C130-1D4A-11CF-88CB-000000000002";
+    const ID_2: &str = "0E55C130-1D4A-11CF-88CB-000000000003";
+    const WHEEL: &str = "Thrustmaster Advance Racer";
+
     fn t598() -> Vec<GameDevice> {
-        ["MI_00", "MI_01", "MI_02"]
-            .iter()
-            .map(|mi| GameDevice {
-                path: format!(r"\\?\HID#VID_044F&PID_B696&{}", mi),
-                label: format!("Thrustmaster Advance Racer（VID_044F&PID_B696&{}）", mi),
-                name: "Thrustmaster Advance Racer".to_string(),
-            })
-            .collect()
+        [
+            (ID_0, "Thrustmaster Advance Racer"),
+            (ID_1, "Thrustmaster Advance Racer (VID:044F PID:B696)"),
+            (ID_2, "Thrustmaster Advance Racer (VID:044F PID:B697)"),
+        ]
+        .iter()
+        .map(|(id, label)| GameDevice {
+            path: (*id).to_string(),
+            label: (*label).to_string(),
+            name: WHEEL.to_string(),
+        })
+        .collect()
     }
 
     #[test]
-    fn same_name_interfaces_echo_by_path() {
+    fn same_name_devices_are_found_by_id() {
         let devices = t598();
 
-        assert_eq!(
-            device_selection_index(&devices, Some("Thrustmaster Advance Racer"), None, false),
-            Some(0)
-        );
-
-        assert_eq!(
-            device_selection_index(
-                &devices,
-                Some("Thrustmaster Advance Racer"),
-                Some(r"\\?\HID#VID_044F&PID_B696&MI_01"),
-                false
-            ),
-            Some(1)
-        );
-        assert_eq!(
-            device_selection_index(
-                &devices,
-                Some("Thrustmaster Advance Racer"),
-                Some(r"\\?\HID#VID_044F&PID_B696&MI_02"),
-                false
-            ),
-            Some(2)
-        );
+        assert_eq!(device_selection_index(&devices, Some(WHEEL), Some(ID_1), false), Some(1));
+        assert_eq!(device_selection_index(&devices, Some(WHEEL), Some(ID_2), false), Some(2));
     }
 
     #[test]
-    fn typed_name_without_match_is_not_selected() {
+    fn a_saved_name_alone_selects_nothing() {
+        let devices = t598();
+
+        assert_eq!(device_selection_index(&devices, Some(WHEEL), None, false), None);
+        assert_eq!(device_selection_index(&devices, Some(WHEEL), Some("   "), false), None);
+        assert_eq!(device_selection_index(&devices, Some("My Custom Wheel"), None, false), None);
+    }
+
+    #[test]
+    fn an_id_that_is_not_in_the_list_selects_nothing() {
         let devices = t598();
 
         assert_eq!(
-            device_selection_index(&devices, Some("My Custom Wheel"), None, false),
+            device_selection_index(&devices, Some(WHEEL), Some(r"\\?\HID#VID_044F&PID_B696&MI_01"), false),
             None
         );
-
         assert_eq!(
-            device_selection_index(&devices, Some("Thrustmaster Advance Racer"), None, false),
-            Some(0)
-        );
-    }
-
-    #[test]
-    fn legacy_suffixed_saved_name_still_matches() {
-        let devices = t598();
-
-        assert_eq!(
-            device_selection_index(
-                &devices,
-                Some("Thrustmaster Advance Racer（VID_044F&PID_B696&MI_01）"),
-                None,
-                false
-            ),
-            Some(0)
+            device_selection_index(&devices, Some(WHEEL), Some("0E55C130-1D4A-11CF-88CB-000000000009"), false),
+            None
         );
     }
 
@@ -1333,5 +1360,29 @@ mod tests {
         ];
         assert_eq!(device_selection_index(&devices, Some("3"), None, true), Some(1));
         assert_eq!(device_selection_index(&devices, Some("2"), None, true), None);
+    }
+
+    #[test]
+    fn empty_option_takes_slot_zero_on_pedal_and_shifter_rows() {
+        let devices = t598();
+
+        assert_eq!(device_row_allows_empty(1), true);
+        assert_eq!(device_row_allows_empty(2), true);
+        assert_eq!(device_row_allows_empty(0), false);
+        assert_eq!(device_row_allows_empty(3), false);
+
+        assert_eq!(device_row_selection(&devices, None, None, false, true), Some(0));
+        assert_eq!(device_row_selection(&devices, Some(WHEEL), None, false, true), None);
+        assert_eq!(device_row_selection(&devices, Some(WHEEL), Some(ID_1), false, true), Some(2));
+        assert_eq!(device_row_selection(&devices, Some("My Custom Wheel"), None, false, true), None);
+    }
+
+    #[test]
+    fn wheel_row_keeps_device_indices() {
+        let devices = t598();
+
+        assert_eq!(device_row_selection(&devices, None, None, false, false), None);
+        assert_eq!(device_row_selection(&devices, Some(WHEEL), None, false, false), None);
+        assert_eq!(device_row_selection(&devices, Some(WHEEL), Some(ID_1), false, false), Some(1));
     }
 }

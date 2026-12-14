@@ -697,7 +697,7 @@ mod tests {
         let text = render_segatools_ini(&snapshot(), None);
         assert!(text.contains("[vfs]\namfs = amfs\noption = option\nappdata = appdata\n"));
         assert!(text.contains("[aime]\nenable = 1"));
-        assert!(text.contains("[dns]\ndefault = sdgt.arcadehub.xyz\nrouter = 10.0.0.254\n"));
+        assert!(text.contains("[dns]\ndefault = auth.arcadehub.xyz\nrouter = 10.0.0.254\n"));
         assert!(text.contains("[netenv]\nenable = 1"));
         assert!(text.contains("[system]\nenable = 1"));
         assert!(text.contains("[indrun]\nenable = 1"));
@@ -1298,7 +1298,7 @@ dipsw1"), "the SDDF host is in [gpio] dipsw1");
         dep.net.server = Some(" my.server.net ".into());
         let text = render_segatools_ini(&dep, None);
         assert!(text.contains("default = my.server.net"));
-        assert!(!text.contains("sdgt.arcadehub.xyz"), "with a custom server the default domain is not written");
+        assert!(!text.contains("auth.arcadehub.xyz"), "with a custom server the default domain is not written");
     }
 
     #[test]

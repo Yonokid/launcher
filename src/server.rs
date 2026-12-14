@@ -1,7 +1,7 @@
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
-pub const SERVER_HOST: &str = "sdgt.arcadehub.xyz";
+pub const SERVER_HOST: &str = "auth.arcadehub.xyz";
 
 pub const PROBE_INTERVAL: Duration = Duration::from_secs(15);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);

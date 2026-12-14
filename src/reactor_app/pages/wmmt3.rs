@@ -252,7 +252,7 @@ impl Launcher {
 
     /// Looks for DirectInput devices to offer on the WMMT3 Input tab.
     pub(in crate::reactor_app) fn scan_wmmt3_devices(&self, context: &ComponentContext<Self>) {
-        context.spawn_background(|_| Message::Wmmt3DevicesScanned(Box::new(rawinput::list_game_devices())));
+        context.spawn_background(|_| Message::Wmmt3DevicesScanned(Box::new(rawinput::list_dinput_devices())));
     }
 
     /// Saves a WMMT3 setting into the game's settings file, unless it already has that value.

@@ -223,7 +223,7 @@ fn trim_ascii(mut b: &[u8]) -> &[u8] {
 mod tests {
     use super::*;
 
-    const H: &str = "sdgt.arcadehub.xyz";
+    const H: &str = "auth.arcadehub.xyz";
 
     fn sample() -> Vec<u8> {
         ";; 注释\n\
@@ -263,9 +263,9 @@ mod tests {
 
         assert!(s.contains(&format!("MATCH_SERVER_ADDR_0     = {MATCH_POOL_OTHER}")));
         assert!(s.contains(&format!("MATCH_SERVER_ADDR_3     = {MATCH_POOL_OTHER}")));
-        assert!(s.contains("USERDB_SERVER_ADDR_2    = sdgt.arcadehub.xyz"));
-        assert!(s.contains("EVENT_SERVER_ADDR_1     = sdgt.arcadehub.xyz"));
-        assert!(s.contains("SCREENSHOT_SERVER_ADDR_2 = sdgt.arcadehub.xyz"));
+        assert!(s.contains("USERDB_SERVER_ADDR_2    = auth.arcadehub.xyz"));
+        assert!(s.contains("EVENT_SERVER_ADDR_1     = auth.arcadehub.xyz"));
+        assert!(s.contains("SCREENSHOT_SERVER_ADDR_2 = auth.arcadehub.xyz"));
 
         assert!(s.contains("MATCH_SERVER_PORT_TCP_0   = 10003"));
         assert!(s.contains("MATCH_SERVER_PORT_TCP_15  = 10003"));
@@ -275,7 +275,7 @@ mod tests {
         assert!(s.contains("EVENT_SERVER_PORT_TCP_5   = 10000"));
         assert!(s.contains("SCREENSHOT_SERVER_PORT_TCP_2 = 10004"));
 
-        assert!(s.contains("ADV_NEWS_SERVER_URL_0 = http://sdgt.arcadehub.xyz:8086/idas5/news/news50.txt"));
+        assert!(s.contains("ADV_NEWS_SERVER_URL_0 = http://auth.arcadehub.xyz:8086/idas5/news/news50.txt"));
     }
 
     #[test]
@@ -303,11 +303,11 @@ mod tests {
                 .lines()
                 .find(|l| l.starts_with(k))
                 .unwrap_or_else(|| panic!("{k} line missing"));
-            assert!(line.ends_with("= sdgt.arcadehub.xyz"), "{line}");
+            assert!(line.ends_with("= auth.arcadehub.xyz"), "{line}");
         }
         assert!(!s.contains("id-ohce"));
 
-        assert!(s.contains("CARDB_SERVER_ADDR = sdgt.arcadehub.xyz"));
+        assert!(s.contains("CARDB_SERVER_ADDR = auth.arcadehub.xyz"));
     }
 
     #[test]
@@ -410,7 +410,7 @@ mod tests {
         let chn = String::from_utf8(patch_bytes(&sample(), 5, H, MATCH_POOL_CHN)).unwrap();
         assert!(chn.contains(&format!("MATCH_SERVER_ADDR_0     = {MATCH_POOL_CHN}")));
         assert!(!chn.contains(MATCH_POOL_OTHER));
-        assert!(chn.contains("USERDB_SERVER_ADDR_2    = sdgt.arcadehub.xyz"));
+        assert!(chn.contains("USERDB_SERVER_ADDR_2    = auth.arcadehub.xyz"));
 
         assert_eq!(matching_pool_host(Some("chn"), "en"), MATCH_POOL_CHN);
         assert_eq!(matching_pool_host(Some("other"), "zh-CN"), MATCH_POOL_OTHER);

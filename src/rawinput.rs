@@ -1,34 +1,24 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use std::collections::HashMap;
+use std::ffi::c_void;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use windows::{
     Win32::{
-        Devices::DeviceAndDriverInstallation::{
-            CM_Get_Device_Interface_PropertyW, CM_Get_DevNode_PropertyW, CM_Get_Parent,
-            CM_Locate_DevNodeW, CM_LOCATE_DEVNODE_NORMAL, CR_SUCCESS,
-        },
         Devices::HumanInterfaceDevice::{
-            HIDP_BUTTON_CAPS, HIDP_CAPS, HIDP_VALUE_CAPS, HidD_GetProductString,
+            DI8DEVCLASS_GAMECTRL, DIDEVICEINSTANCEW, DIEDFL_ATTACHEDONLY, DIENUM_CONTINUE,
+            DIRECTINPUT_VERSION, DirectInput8Create, HIDP_BUTTON_CAPS, HIDP_CAPS, HIDP_VALUE_CAPS,
             HidP_GetButtonCaps, HidP_GetCaps, HidP_GetUsageValue, HidP_GetUsages,
-            HidP_GetValueCaps, HidP_Input, PHIDP_PREPARSED_DATA,
+            HidP_GetValueCaps, HidP_Input, IDirectInput8W, PHIDP_PREPARSED_DATA,
         },
-        Devices::Properties::{
-            DEVPKEY_NAME, DEVPKEY_Device_DriverInfPath, DEVPKEY_Device_InstanceId, DEVPROP_TYPE_STRING, DEVPROPTYPE,
-        },
-        Foundation::{CloseHandle, DEVPROPKEY, HANDLE, HWND, LPARAM, LRESULT, WPARAM},
-        Storage::FileSystem::{
-            CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
-            OPEN_EXISTING,
-        },
+        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
         System::LibraryLoader::GetModuleHandleW,
         UI::Input::{
-            GetRawInputData, GetRawInputDeviceInfoW, GetRawInputDeviceList, RAWINPUT,
-            RAWINPUTDEVICE, RAWINPUTDEVICELIST, RAWINPUTHEADER, RID_INPUT, RIDEV_INPUTSINK,
-            RIDI_DEVICEINFO, RIDI_DEVICENAME, RIDI_PREPARSEDDATA, RIM_TYPEHID,
-            RegisterRawInputDevices,
+            GetRawInputData, GetRawInputDeviceInfoW, RAWINPUT,
+            RAWINPUTDEVICE, RAWINPUTHEADER, RID_INPUT, RIDEV_INPUTSINK,
+            RIDI_PREPARSEDDATA, RegisterRawInputDevices,
         },
         UI::Input::XboxController::{
             XInputGetCapabilities, XInputGetState, XINPUT_CAPABILITIES, XINPUT_FLAG_GAMEPAD,
@@ -40,7 +30,7 @@ use windows::{
             WM_INPUT, WNDCLASSW,
         },
     },
-    core::{w, PCWSTR},
+    core::{w, BOOL, Interface},
 };
 
 use rust_i18n::t;
@@ -75,33 +65,6 @@ pub struct GameDevice {
     pub label: String,
 
     pub name: String,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum NameSource {
-
-    HidProduct,
-
-    SiblingInterface,
-
-    DevNode,
-
-    ParentDevNode,
-
-    PathFallback,
-}
-
-impl NameSource {
-    /// Text key of the name of this source, as the diagnostics report shows it.
-    fn label_key(self) -> &'static str {
-        match self {
-            NameSource::HidProduct => "rawinput.source_hid_product",
-            NameSource::SiblingInterface => "rawinput.source_sibling_interface",
-            NameSource::DevNode => "rawinput.source_dev_node",
-            NameSource::ParentDevNode => "rawinput.source_parent_dev_node",
-            NameSource::PathFallback => "rawinput.source_path_fallback",
-        }
-    }
 }
 
 static LAST_REPORT: OnceLock<Mutex<String>> = OnceLock::new();
@@ -255,171 +218,93 @@ fn axis_threshold(cap: &HIDP_VALUE_CAPS) -> i32 {
     }
 }
 
-fn label_from_path(path: &str) -> String {
-    let lower = path.to_lowercase();
-    if let Some((_, rest)) = lower.split_once("hid#") {
-        rest.split('#').next().unwrap_or(rest).to_uppercase()
-    } else {
-        t!("rawinput.unknown_device").to_string()
-    }
-}
-
-unsafe fn hid_product_name(path: &str) -> Option<String> {
-    let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
-    let handle = CreateFileW(
-        windows::core::PCWSTR(wide.as_ptr()),
-        0,
-        FILE_SHARE_READ | FILE_SHARE_WRITE,
-        None,
-        OPEN_EXISTING,
-        FILE_FLAGS_AND_ATTRIBUTES(0),
-        None,
-    )
-    .ok()?;
-    let mut buf = [0u16; 128];
-    let ok = HidD_GetProductString(handle, buf.as_mut_ptr() as *mut _, buf.len() as u32);
-    let _ = CloseHandle(handle);
-    if !ok {
-        return None;
-    }
-    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-    let name = String::from_utf16_lossy(&buf[..end]);
-    let name = name.trim_matches(|c: char| c.is_whitespace() || c.is_control()).to_string();
-    (!name.is_empty()).then_some(name)
-}
-
-fn group_key(path: &str) -> String {
-    let lower = path.to_lowercase();
-    let seg = match lower.split_once("hid#") {
-        Some((_, rest)) => rest.split('#').next().unwrap_or(rest),
-        None => return String::new(),
-    };
-    seg.split("&mi_").next().unwrap_or(seg).to_string()
-}
-
-fn is_top_level_collection(path: &str) -> bool {
-    !path.to_lowercase().contains("&mi_")
-}
-
-/// The INF files of Windows' own class drivers. Windows names a device they drive after
-/// its class ("HID-compliant game controller", "USB Composite Device", … in the display
-/// language), so that name does not tell which product it is.
-const GENERIC_DRIVER_INFS: [&str; 7] =
-    ["input.inf", "hidserv.inf", "usb.inf", "usbhub.inf", "usbhub3.inf", "keyboard.inf", "msmouse.inf"];
-
-fn is_generic_driver_inf(inf: &str) -> bool {
-    GENERIC_DRIVER_INFS.iter().any(|generic| inf.eq_ignore_ascii_case(generic))
-}
-
-/// The name Windows shows for a device node, unless it is only the name of a device class.
-unsafe fn devnode_product_name(devnode: u32) -> Option<String> {
-    let inf = devnode_string_property(devnode, &DEVPKEY_Device_DriverInfPath).unwrap_or_default();
-    if is_generic_driver_inf(&inf) {
-        return None;
-    }
-    devnode_string_property(devnode, &DEVPKEY_NAME)
-}
-
-fn string_from_utf16_bytes(bytes: &[u8]) -> String {
-    let units: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
-        .collect();
-    let end = units.iter().position(|&u| u == 0).unwrap_or(units.len());
-    String::from_utf16_lossy(&units[..end]).trim().to_string()
-}
-
-unsafe fn devnode_string_property(devnode: u32, key: *const DEVPROPKEY) -> Option<String> {
-    let mut ptype = DEVPROPTYPE(0);
-    let mut size = 0u32;
-    let cr = CM_Get_DevNode_PropertyW(devnode, key, &mut ptype, None, &mut size, 0);
-    if cr != CR_SUCCESS || size == 0 {
-        return None;
-    }
-    let mut buf = vec![0u8; size as usize];
-    let cr = CM_Get_DevNode_PropertyW(devnode, key, &mut ptype, Some(buf.as_mut_ptr()), &mut size, 0);
-    if cr != CR_SUCCESS || ptype != DEVPROP_TYPE_STRING {
-        return None;
-    }
-    let name = string_from_utf16_bytes(&buf);
-    (!name.is_empty()).then_some(name)
-}
-
-unsafe fn pnp_device_name(path: &str) -> Option<(String, NameSource)> {
-    let wide = crate::win_util::to_wide_null(path);
-    let mut ptype = DEVPROPTYPE(0);
-    let mut size = 0u32;
-
-    let cr = CM_Get_Device_Interface_PropertyW(
-        PCWSTR(wide.as_ptr()),
-        &DEVPKEY_Device_InstanceId,
-        &mut ptype,
-        None,
-        &mut size,
-        0,
-    );
-    if cr != CR_SUCCESS || size == 0 {
-        return None;
-    }
-    let mut buf = vec![0u8; size as usize];
-    let cr = CM_Get_Device_Interface_PropertyW(
-        PCWSTR(wide.as_ptr()),
-        &DEVPKEY_Device_InstanceId,
-        &mut ptype,
-        Some(buf.as_mut_ptr()),
-        &mut size,
-        0,
-    );
-    if cr != CR_SUCCESS {
-        return None;
-    }
-    let instance_id = string_from_utf16_bytes(&buf);
-    if instance_id.is_empty() {
-        return None;
-    }
-    let id_wide = crate::win_util::to_wide_null(&instance_id);
-    let mut devnode = 0u32;
-    if CM_Locate_DevNodeW(&mut devnode, PCWSTR(id_wide.as_ptr()), CM_LOCATE_DEVNODE_NORMAL)
-        != CR_SUCCESS
-    {
-        return None;
-    }
-    if let Some(n) = devnode_product_name(devnode) {
-        return Some((n, NameSource::DevNode));
-    }
-    let mut parent = devnode;
-    for _ in 0..2 {
-        let mut next = 0u32;
-        if CM_Get_Parent(&mut next, parent, 0) != CR_SUCCESS || next == 0 {
-            break;
-        }
-        parent = next;
-        if let Some(n) = devnode_product_name(parent) {
-            return Some((n, NameSource::ParentDevNode));
-        }
-    }
-    None
-}
-
-unsafe fn resolve_device_name(path: &str, group_rep: Option<&String>) -> (String, NameSource) {
-    if let Some(n) = hid_product_name(path) {
-        return (n, NameSource::HidProduct);
-    }
-    if let Some(n) = group_rep {
-        return (n.clone(), NameSource::SiblingInterface);
-    }
-    if let Some((n, src)) = pnp_device_name(path) {
-        return (n, src);
-    }
-    (label_from_path(path), NameSource::PathFallback)
-}
-
 pub fn list_input_devices(kind: Option<&str>) -> Vec<GameDevice> {
     match kind {
         Some(k) if k.eq_ignore_ascii_case("xinput") => list_xinput_devices(),
-        Some(_) => list_game_devices(),
+        Some(_) => list_dinput_devices(),
         None => Vec::new(),
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DinputInstance {
+    pub id: String,
+    pub product: String,
+    pub instance: String,
+}
+
+pub fn list_dinput_devices() -> Vec<GameDevice> {
+    unsafe { list_dinput_devices_impl() }
+}
+
+unsafe fn list_dinput_devices_impl() -> Vec<GameDevice> {
+    let mut instances: Vec<DinputInstance> = Vec::new();
+    let hinstance = match GetModuleHandleW(None).ok() {
+        Some(h) => h,
+        None => return Vec::new(),
+    };
+    let mut raw: *mut c_void = std::ptr::null_mut();
+    if DirectInput8Create(hinstance.into(), DIRECTINPUT_VERSION, &IDirectInput8W::IID, &mut raw, None).is_err()
+        || raw.is_null()
+    {
+        return Vec::new();
+    }
+    let api = IDirectInput8W::from_raw(raw);
+    let _ = api.EnumDevices(
+        DI8DEVCLASS_GAMECTRL,
+        Some(dinput_enum_callback),
+        (&mut instances as *mut Vec<DinputInstance>).cast(),
+        DIEDFL_ATTACHEDONLY,
+    );
+    drop(api);
+    set_diagnostics(dinput_diagnostics(&instances));
+    dinput_devices(&instances)
+}
+
+unsafe extern "system" fn dinput_enum_callback(instance: *mut DIDEVICEINSTANCEW, context: *mut c_void) -> BOOL {
+    let Some(instance) = instance.as_ref() else {
+        return BOOL(DIENUM_CONTINUE as i32);
+    };
+    let instances = &mut *context.cast::<Vec<DinputInstance>>();
+    instances.push(DinputInstance {
+        id: format!("{:?}", instance.guidInstance),
+        product: dinput_string(&instance.tszProductName),
+        instance: dinput_string(&instance.tszInstanceName),
+    });
+    BOOL(DIENUM_CONTINUE as i32)
+}
+
+fn dinput_string(units: &[u16]) -> String {
+    let end = units.iter().position(|&u| u == 0).unwrap_or(units.len());
+    String::from_utf16_lossy(&units[..end])
+        .trim_matches(|c: char| c.is_whitespace() || c.is_control())
+        .to_string()
+}
+
+fn dinput_devices(instances: &[DinputInstance]) -> Vec<GameDevice> {
+    instances
+        .iter()
+        .filter(|i| !i.product.is_empty())
+        .map(|i| GameDevice {
+            path: i.id.clone(),
+            label: if i.instance.is_empty() { i.product.clone() } else { i.instance.clone() },
+            name: i.product.clone(),
+        })
+        .collect()
+}
+
+fn dinput_diagnostics(instances: &[DinputInstance]) -> String {
+    let mut report = format!("{}\n", t!("rawinput.dinput_diagnostics_title"));
+    for i in instances {
+        let name = if i.product.is_empty() {
+            t!("rawinput.dinput_diagnostics_skipped").to_string()
+        } else {
+            i.product.clone()
+        };
+        let line = t!("rawinput.dinput_diagnostics_device", id = i.id, instance = i.instance, name = name);
+        report.push_str(&format!("  {line}\n"));
+    }
+    report
 }
 
 fn list_xinput_devices() -> Vec<GameDevice> {
@@ -525,143 +410,6 @@ pub fn capture_xi_button(pad_index: u32, timeout_ms: u32) -> Option<CapturedXiBu
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-}
-
-pub fn list_game_devices() -> Vec<GameDevice> {
-    unsafe { list_game_devices_impl() }
-}
-
-unsafe fn list_game_devices_impl() -> Vec<GameDevice> {
-    let mut count = 0u32;
-    let flags = std::mem::size_of::<RAWINPUTDEVICELIST>() as u32;
-
-    if GetRawInputDeviceList(None, &mut count, flags) != 0 || count == 0 {
-        return Vec::new();
-    }
-    let mut list = vec![
-        RAWINPUTDEVICELIST {
-            hDevice: HANDLE::default(),
-            dwType: RIM_TYPEHID,
-        };
-        count as usize
-    ];
-    if GetRawInputDeviceList(Some(list.as_mut_ptr()), &mut count, flags) == u32::MAX {
-        return Vec::new();
-    }
-
-    let mut paths: Vec<String> = Vec::new();
-    for entry in list.iter().take(count as usize) {
-        if entry.dwType != RIM_TYPEHID {
-            continue;
-        }
-        let Some(path) = device_info_string(entry.hDevice, RIDI_DEVICENAME) else {
-            continue;
-        };
-
-        let mut info_bytes = vec![0u8; 32];
-        let mut size = info_bytes.len() as u32;
-        let n = GetRawInputDeviceInfoW(
-            Some(entry.hDevice),
-            RIDI_DEVICEINFO,
-            Some(info_bytes.as_mut_ptr() as *mut _),
-            &mut size,
-        );
-        if n == u32::MAX {
-            continue;
-        }
-
-        let usage = &info_bytes[20..24];
-        let usage_page = u16::from_le_bytes([usage[0], usage[1]]);
-        let usage = u16::from_le_bytes([usage[2], usage[3]]);
-        if usage_page != HID_USAGE_PAGE_GENERIC
-            || (usage != HID_USAGE_JOYSTICK && usage != HID_USAGE_GAMEPAD)
-        {
-            continue;
-        }
-        paths.push(path);
-    }
-
-    let hid_names: Vec<Option<String>> = paths.iter().map(|p| hid_product_name(p)).collect();
-
-    let mut group_rep: HashMap<String, String> = HashMap::new();
-    for (p, n) in paths.iter().zip(hid_names.iter()) {
-        let Some(n) = n else { continue };
-        let key = group_key(p);
-        if key.is_empty() {
-            continue;
-        }
-        match group_rep.get(&key) {
-            None => {
-                group_rep.insert(key, n.clone());
-            }
-
-            Some(_) if is_top_level_collection(p) => {
-                group_rep.insert(key, n.clone());
-            }
-            Some(_) => {}
-        }
-    }
-
-    let mut report = format!("{}\n", t!("rawinput.diagnostics_title"));
-    let mut devices: Vec<GameDevice> = Vec::new();
-    let mut fallback_paths: Vec<String> = Vec::new();
-    for p in &paths {
-        let (name, source) = resolve_device_name(p, group_rep.get(&group_key(p)));
-        let line = t!("rawinput.diagnostics_device", path = p, source = t!(source.label_key()), name = name);
-        report.push_str(&format!("  {line}\n"));
-
-        if source == NameSource::PathFallback {
-            fallback_paths.push(p.clone());
-        }
-        devices.push(GameDevice {
-            path: p.clone(),
-            label: name.clone(),
-            name,
-        });
-    }
-
-    let mut counts: HashMap<String, usize> = HashMap::new();
-    for d in &devices {
-        *counts.entry(d.name.clone()).or_default() += 1;
-    }
-    for d in devices.iter_mut() {
-        if counts.get(&d.name).copied().unwrap_or(0) > 1 {
-            d.label = t!("rawinput.label_with_path", name = d.name, path = label_from_path(&d.path)).to_string();
-        }
-
-        if fallback_paths.iter().any(|p| *p == d.path) {
-            d.label = t!("rawinput.label_product_name_unavailable", label = d.label).to_string();
-        }
-    }
-    for d in &devices {
-        let line = t!("rawinput.diagnostics_list_item", label = d.label, name = d.name);
-        report.push_str(&format!("  {line}\n"));
-    }
-    eprintln!("{report}");
-    set_diagnostics(report);
-    devices
-}
-
-unsafe fn device_info_string(
-    hdevice: HANDLE,
-    command: windows::Win32::UI::Input::RAW_INPUT_DEVICE_INFO_COMMAND,
-) -> Option<String> {
-    let mut size = 0u32;
-    if GetRawInputDeviceInfoW(Some(hdevice), command, None, &mut size) == u32::MAX || size == 0 {
-        return None;
-    }
-    let mut buf = vec![0u16; size as usize];
-    let n = GetRawInputDeviceInfoW(
-        Some(hdevice),
-        command,
-        Some(buf.as_mut_ptr() as *mut _),
-        &mut size,
-    );
-    if n == u32::MAX {
-        return None;
-    }
-    buf.truncate(n as usize);
-    Some(String::from_utf16_lossy(&buf))
 }
 
 enum CaptureKind {
@@ -1013,8 +761,12 @@ unsafe fn handle_raw_input(lparam: LPARAM) {
 
 #[cfg(test)]
 mod tests {
-    use super::{dinput_axis_names, group_key, is_generic_driver_inf, is_top_level_collection};
+    use super::{dinput_axis_names, dinput_devices, dinput_string, DinputInstance};
     use super::{HID_USAGE_PAGE_GENERIC as GENERIC, HID_USAGE_PAGE_SIMULATION as SIMULATION};
+
+    fn instance(id: &str, product: &str, instance_name: &str) -> DinputInstance {
+        DinputInstance { id: id.into(), product: product.into(), instance: instance_name.into() }
+    }
 
     #[test]
     fn fixed_axes_keep_their_names_wherever_they_are() {
@@ -1050,30 +802,42 @@ mod tests {
     }
 
     #[test]
-    fn same_device_shares_group_key() {
+    fn dinput_devices_write_the_product_name() {
+        let devices = dinput_devices(&[
+            instance("A", "Thrustmaster Advance Racer", "Thrustmaster Advance Racer"),
+            instance("B", "Logitech G29", "Logitech G29 (VID:046D PID:C24F)"),
+        ]);
+        let listed: Vec<(&str, &str, &str)> =
+            devices.iter().map(|d| (d.path.as_str(), d.name.as_str(), d.label.as_str())).collect();
         assert_eq!(
-            group_key(r"\\?\HID#VID_044F&PID_B696&MI_00#7&1a2b3c"),
-            "vid_044f&pid_b696"
+            listed,
+            vec![
+                ("A", "Thrustmaster Advance Racer", "Thrustmaster Advance Racer"),
+                ("B", "Logitech G29", "Logitech G29 (VID:046D PID:C24F)"),
+            ]
         );
-        assert_eq!(
-            group_key(r"\\?\HID#VID_044F&PID_B696&MI_01#7&1a2b3c"),
-            "vid_044f&pid_b696"
-        );
-        assert_eq!(group_key(r"\\?\HID#VID_044F&PID_B696#7&1a2b3c"), "vid_044f&pid_b696");
     }
 
     #[test]
-    fn top_level_collection_has_no_interface_suffix() {
-        assert!(is_top_level_collection(r"\\?\HID#VID_044F&PID_B696#7&1a2b3c"));
-        assert!(!is_top_level_collection(r"\\?\HID#VID_044F&PID_B696&MI_01#7&1a2b3c"));
+    fn dinput_device_without_instance_name_shows_its_product_name() {
+        let devices = dinput_devices(&[instance("A", "Wheel", "")]);
+        assert_eq!(devices[0].label, "Wheel");
     }
 
     #[test]
-    fn generic_driver_names_are_rejected() {
-        assert!(is_generic_driver_inf("input.inf"));
-        assert!(is_generic_driver_inf("usb.inf"));
-        assert!(is_generic_driver_inf("Input.INF"));
-        assert!(!is_generic_driver_inf("oem42.inf"));
-        assert!(!is_generic_driver_inf(""));
+    fn dinput_devices_without_a_product_name_are_left_out() {
+        let devices = dinput_devices(&[instance("A", "", "Controller"), instance("B", "Wheel", "Wheel")]);
+        assert_eq!(devices.len(), 1);
+        assert_eq!(devices[0].path, "B");
+        assert_eq!(devices[0].name, "Wheel");
+    }
+
+    #[test]
+    fn dinput_string_stops_at_the_terminator_and_trims() {
+        let mut units = [0u16; 8];
+        for (i, u) in " Wheel \u{0}".encode_utf16().enumerate() {
+            units[i] = u;
+        }
+        assert_eq!(dinput_string(&units), "Wheel");
     }
 }

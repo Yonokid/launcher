@@ -371,7 +371,7 @@ mod tests {
 
         assert_eq!(
             text,
-            "[network]\nredirect = sdgt.arcadehub.xyz\nsimulateNetwork = true\n\n[io3]\nrestrict_ = 128\n\n[ffb]\nenable = true\nconstantForceStrength = 100\ndamperStrength = 100\nrumbleStrength = 100\nrumbleDuration = 100\nbaseDamperStrength = 20\ndeadBand = 20\n"
+            "[network]\nredirect = auth.arcadehub.xyz\nsimulateNetwork = true\n\n[io3]\nrestrict_ = 128\n\n[ffb]\nenable = true\nconstantForceStrength = 100\ndamperStrength = 100\nrumbleStrength = 100\nrumbleDuration = 100\nbaseDamperStrength = 20\ndeadBand = 20\n"
         );
     }
 
@@ -432,7 +432,7 @@ mod tests {
         assert!(text.contains("render_scale = 2"));
         assert!(text.contains("msaa_samples = 4"));
         assert!(text.contains("anisotropic = 16"));
-        assert!(text.contains("[network]\nredirect = sdgt.arcadehub.xyz\n"));
+        assert!(text.contains("[network]\nredirect = auth.arcadehub.xyz\n"));
         assert!(text.contains("subnet = 192.168.100.0/24"));
         assert!(text.contains("simulateNetwork = false"));
         assert!(text.contains("log_level = 1"));
@@ -673,7 +673,7 @@ mod tests {
         snapshot.net.server = Some(" my.server.net ".into());
         let text = render(&snapshot);
         assert!(text.contains("redirect = my.server.net"));
-        assert!(!text.contains("sdgt.arcadehub.xyz"), "with a custom server the default domain is not written");
+        assert!(!text.contains("auth.arcadehub.xyz"), "with a custom server the default domain is not written");
     }
 
     #[test]
