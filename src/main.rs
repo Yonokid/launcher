@@ -4,7 +4,7 @@ use std::os::windows::ffi::OsStrExt;
 
 use rust_i18n::t;
 
-pub const APP_VERSION: &str = "1.0.0.2";
+pub const APP_VERSION: &str = "1.0.0.3";
 
 // Compiles the texts of locales/*.yml into the binary. A key missing from a locale is
 // shown in English; i18n::tests checks that no locale misses any.
