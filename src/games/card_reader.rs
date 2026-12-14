@@ -35,15 +35,20 @@ pub struct ReaderSettings<'a> {
 /// The key that inserts the card while the game process publishes no card input.
 const INSERT_KEY: &str = "0x49";
 
-/// The tools folder the reader's files are taken from.
+/// The tools folder the Cg runtime is taken from.
 fn dependency_dir() -> PathBuf {
     launcher_dir().join("tools").join("dependency")
 }
 
+/// The tools folder picoemu.exe is taken from.
+fn mice_dir() -> PathBuf {
+    launcher_dir().join("tools").join("mice")
+}
+
 /// Makes sure the game folder has the launcher's picoemu.exe, copying it from
-/// `tools\dependency` when it has none or another one.
+/// `tools\mice` when it has none or another one.
 pub fn ensure_picoemu(game_dir: &Path) -> Result<PathBuf, String> {
-    ensure_picoemu_from(game_dir, &dependency_dir())
+    ensure_picoemu_from(game_dir, &mice_dir())
 }
 
 /// The Cg runtime, which Lindbergh games need.

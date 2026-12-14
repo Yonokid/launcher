@@ -93,7 +93,7 @@ launch:
   failed_to_create_card_reader: "创建读卡器配置目录失败（%{mice_dir}）：%{error}"
   failed_to_write_reader_config: "写入读卡器配置失败（%{path}）：%{error}"
   failed_to_start_card_reader: "启动读卡器失败（%{exe}）：%{error}"
-  picoemu_exe_not_found: "未找到 picoemu.exe：%{src}\n（请将 picoemu.exe 放入 tools/dependency/，随启动器打包附上）"
+  picoemu_exe_not_found: "未找到 picoemu.exe：%{src}\n（请将 picoemu.exe 放入 tools/mice/，随启动器打包附上）"
   failed_to_create_directory: "创建目录失败（%{dest}）：%{error}"
   failed_to_read_directory: "读取目录失败（%{src}）：%{error}"
   failed_to_read_directory_entry: "读取目录条目失败（%{src}）：%{error}"

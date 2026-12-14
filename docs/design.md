@@ -23,11 +23,11 @@ launcher folder\
 ├── data\                       ← game library / settings / caches (delete to reset)
 └── tools\
     ├── kitten\                 ← kitten.exe (D4/D5) and all its dependencies
-    ├── mice\                   ← mice.exe / mice64.exe (D6/D7/D8, chosen by the game's bitness)
+    ├── mice\                   ← mice.exe / mice64.exe (D6/D7/D8, chosen by the game's bitness), picoemu.exe
     ├── segatools\              ← inject.exe and dependencies; idz\ and idac\ hold each game's hook dll etc.
     ├── asi-loader\             ← Ultimate-ASI-Loader (dinput8.dll, for the graphics patch)
     ├── shaderfix\              ← shaderfix plugin (deployed with winmm.dll as the game folder's scripts\)
-    ├── dependency\             ← picoemu.exe, cg.dll, cgGL.dll (copied into the game folder at launch; without the Cg dlls, the installed NVIDIA Cg Toolkit's are used)
+    ├── dependency\             ← cg.dll, cgGL.dll (copied into the game folder at launch; without them, the installed NVIDIA Cg Toolkit's are used)
     ├── awl\                    ← awl-tray.exe (in-store versus virtual LAN)
     └── openvpn\                ← openvpn.exe (+ wintun.dll, for the VPN)
 ```
@@ -40,7 +40,7 @@ Launching a game **does not connect or disconnect the VPN** (connect on the "VPN
 
 Before the game starts, these steps run in order:
 
-1. **Card reader preparation** (see 1.4): picoemu is copied into the game folder from `tools\dependency\picoemu.exe`; kitten games also get `cg.dll` / `cgGL.dll`.
+1. **Card reader preparation** (see 1.4): picoemu is copied into the game folder from `tools\mice\picoemu.exe`; kitten games also get `cg.dll` / `cgGL.dll`.
 2. The **top-level files of the kitten tool folder** are copied into the game folder (next to the game's `.elf`, overwriting files of the same name; `config.ini`, `*.log`, `sram.bin` and `eeprom.bin` are skipped, and a file whose content and modification time already match is left alone).
 3. `<game folder>\kitten\config.ini` is **rebuilt from scratch**, with the launcher's network settings and the game's own settings (its settings page) as its only source (see the mapping table below).
 4. Pre-launch checks (see 1.7); when they pass, the game starts as `kitten.exe -b <game file name>` (cwd = the game folder; only the file name is passed, because spaces in an absolute path get split and kitten reports `Failed to parse ELF file`; `CREATE_NO_WINDOW`, so no console window appears).
@@ -157,7 +157,7 @@ This applies only to games whose **loader is segatools** (SDGT = the IDAC season
 
 kitten and mice games get their card reader prepared **before launch** (segatools games emulate aime themselves and have no card reader process):
 
-1. **Provisioning**: when the game folder has no `picoemu.exe`, or has one that differs from `tools\dependency\picoemu.exe`, it is copied from there; if that is missing, the launch stops with an error. kitten games also get `cg.dll` / `cgGL.dll`: both from `tools\dependency\` when it has both, otherwise both from the installed NVIDIA Cg Toolkit (the folder its installer records in `CG_BIN_PATH`).
+1. **Provisioning**: when the game folder has no `picoemu.exe`, or has one that differs from `tools\mice\picoemu.exe`, it is copied from there; if that is missing, the launch stops with an error. kitten games also get `cg.dll` / `cgGL.dll`: both from `tools\dependency\` when it has both, otherwise both from the installed NVIDIA Cg Toolkit (the folder its installer records in `CG_BIN_PATH`).
 2. `<game folder>\mice\picoemu.ini` is written: `[CardReader] cardfile` (the card chosen for this game; relative names are resolved under the `mice` directory) and `auto_insert` (the "Auto-insert card" switch on the System tab of the game's settings page). A hand-edited `insert_key` (the keyboard key that inserts the card while the game process publishes no card input; `0x49` when the file is created) is left alone.
 3. The reader starts as `<game folder>\picoemu.exe` (cwd = the game folder; **its console window stays visible**); the launcher waits 1 second before starting the game, and closes the reader when the game exits. The card button of the settings page is written into the game process's own config (`mice\idas.ini` for mice games, `kitten\config.ini` for kitten games) and reaches the reader through the game process's `pico_input` shared memory; when the game process publishes no card input, `auto_insert` or the local `insert_key` applies.
 

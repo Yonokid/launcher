@@ -93,7 +93,7 @@ launch:
   failed_to_create_card_reader: "Failed to create card reader config directory (%{mice_dir}): %{error}"
   failed_to_write_reader_config: "Failed to write the card reader config (%{path}): %{error}"
   failed_to_start_card_reader: "Failed to start card reader (%{exe}): %{error}"
-  picoemu_exe_not_found: "picoemu.exe not found: %{src}\n(Put a picoemu.exe under tools/dependency/ and ship it with the launcher)"
+  picoemu_exe_not_found: "picoemu.exe not found: %{src}\n(Put a picoemu.exe under tools/mice/ and ship it with the launcher)"
   failed_to_create_directory: "Failed to create directory (%{dest}): %{error}"
   failed_to_read_directory: "Failed to read directory (%{src}): %{error}"
   failed_to_read_directory_entry: "Failed to read directory entry (%{src}): %{error}"

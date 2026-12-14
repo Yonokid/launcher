@@ -93,7 +93,7 @@ launch:
   failed_to_create_card_reader: "カードリーダーの設定フォルダの作成に失敗しました（%{mice_dir}）: %{error}"
   failed_to_write_reader_config: "カードリーダーの設定の書き込みに失敗しました（%{path}）: %{error}"
   failed_to_start_card_reader: "カードリーダーの起動に失敗しました（%{exe}）: %{error}"
-  picoemu_exe_not_found: "picoemu.exe が見つかりません: %{src}\n（picoemu.exe を tools/dependency/ に置き、ランチャーと一緒に配布してください）"
+  picoemu_exe_not_found: "picoemu.exe が見つかりません: %{src}\n（picoemu.exe を tools/mice/ に置き、ランチャーと一緒に配布してください）"
   failed_to_create_directory: "フォルダの作成に失敗しました（%{dest}）: %{error}"
   failed_to_read_directory: "フォルダの読み取りに失敗しました（%{src}）: %{error}"
   failed_to_read_directory_entry: "フォルダの項目の読み取りに失敗しました（%{src}）: %{error}"
