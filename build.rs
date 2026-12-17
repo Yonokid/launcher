@@ -1,6 +1,7 @@
 use winresource::VersionInfo;
 
 fn main() {
+    #[cfg(windows)]
     windows_reactor_setup::as_framework_dependent();
 
     // rust-i18n's i18n! macro compiles locales/*.yml into the binary, but the compiler does

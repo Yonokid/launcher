@@ -83,6 +83,7 @@ pub fn set_lang(lang: Lang) {
 }
 
 /// The language of the user's Windows locale.
+#[cfg(windows)]
 pub fn detect_system() -> Lang {
     use windows::Win32::Globalization::GetUserDefaultLocaleName;
 
@@ -94,6 +95,15 @@ pub fn detect_system() -> Lang {
     // The returned length counts the terminating NUL.
     let n = (len as usize).saturating_sub(1).min(buf.len());
     Lang::from_locale_name(&String::from_utf16_lossy(&buf[..n]))
+}
+
+/// The language of the user's locale (`LC_ALL`, `LC_MESSAGES` or `LANG`, such as `ja_JP.UTF-8`).
+#[cfg(not(windows))]
+pub fn detect_system() -> Lang {
+    ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .find_map(|v| std::env::var(v).ok().filter(|s| !s.is_empty()))
+        .map_or(Lang::En, |name| Lang::from_locale_name(&name))
 }
 
 #[cfg(test)]

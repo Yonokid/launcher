@@ -8,18 +8,21 @@ name = "launcher"
 path = "src/main.rs"
 
 [dependencies]
-aes = "0.8"
-cbc = "0.1"
 crc32fast = "1.5.1"
 rust-i18n = "4.2.4"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
+
+# The Windows interface. On Linux only the command-line launch (src/linux.rs) is built.
+[target.'cfg(windows)'.dependencies]
+aes = "0.8"
+cbc = "0.1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 sha2 = "0.10"
 zip = "2"
 windows-reactor = { git = "https://github.com/microsoft/windows-rs" }
 
-[dependencies.windows]
+[target.'cfg(windows)'.dependencies.windows]
 version = "0.62.2"
 features = [
     "Win32_Devices_DeviceAndDriverInstallation",
@@ -55,6 +58,8 @@ idac = []
 
 [build-dependencies]
 winresource = "0.1"
+
+[target.'cfg(windows)'.build-dependencies]
 windows-reactor-setup = { git = "https://github.com/microsoft/windows-rs" }
 
 [profile.release]

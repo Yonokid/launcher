@@ -62,6 +62,7 @@ fn idas_version(game_id: &str) -> Option<u8> {
 
 /// Rewrites `initialD.ini` in the game's folder for the server `host`, when the game is
 /// one of D4–D7 (known by the database's game id, or else the record's own).
+#[cfg(windows)]
 pub fn patch_for(record: &GameRecord, host: &str) -> Result<bool, String> {
     let game_id = db::lookup_record(record)
         .and_then(|m| m.game_id.clone())

@@ -29,6 +29,22 @@ cargo build --release   # target/release/launcher.exe
 cargo test              # unit tests
 ```
 
+## Linux
+
+On Linux only Initial D Arcade Stage 4 / 5 run, with
+[lindbergh-loader](https://github.com/lindbergh-loader/lindbergh-loader) in place of kitten, and
+there is no interface:
+
+```bash
+cargo build --release
+target/release/launcher /path/to/game/id5.elf      # add -t for the test menu
+```
+
+The game's folder must hold lindbergh-loader's build (`./lindbergh`). The launcher reads
+`config.ini` next to it (`[system] region, keychip`, `[network] server`, `[coin] freeplay`,
+`[graphics] resolution`), rewrites `initialD.ini` for the server, writes those settings into
+`lindbergh.ini` (keeping its others) and then runs `./lindbergh` in its place.
+
 ## Documentation
 
 [docs/design.md](docs/design.md) describes how every game is launched, the configuration each

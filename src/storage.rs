@@ -6,6 +6,20 @@ use serde::{Deserialize, Serialize};
 
 use crate::i18n::{self, Lang};
 use crate::ini;
+#[cfg(windows)]
+use crate::win_util::{protect_secret, unprotect_secret};
+
+/// Off Windows there is no DPAPI: a secret is never written, and one Windows protected
+/// cannot be read.
+#[cfg(not(windows))]
+fn protect_secret(_plain: &str) -> String {
+    String::new()
+}
+
+#[cfg(not(windows))]
+fn unprotect_secret(stored: &str) -> String {
+    if stored.starts_with("dpapi:") { String::new() } else { stored.to_string() }
+}
 
 fn text(v: Option<&str>) -> &str {
     v.unwrap_or("")
@@ -237,7 +251,7 @@ pub struct CoinConfig {
     pub car_coin: Option<u32>,
 }
 
-fn load_coin_from(path: &Path) -> CoinConfig {
+pub(crate) fn load_coin_from(path: &Path) -> CoinConfig {
     let r = ini::SectionReader::load(path, "coin");
     let read = |key: &str| r.get(key).filter(|s| !s.is_empty());
     CoinConfig {
@@ -285,7 +299,7 @@ pub struct GraphicsConfig {
     pub af_level: Option<String>,
 }
 
-fn load_graphics_from(path: &Path) -> GraphicsConfig {
+pub(crate) fn load_graphics_from(path: &Path) -> GraphicsConfig {
     let r = ini::SectionReader::load(path, "graphics");
     let read = |key: &str| r.get(key).filter(|s| !s.is_empty());
     GraphicsConfig {
@@ -593,7 +607,7 @@ fn load_vpn_from(path: &Path) -> VpnConfig {
     let read = |key: &str| r.get(key).filter(|s| !s.is_empty());
     VpnConfig {
         config_path: read("config"),
-        passphrase: read("passphrase").map(|s| crate::win_util::unprotect_secret(&s)),
+        passphrase: read("passphrase").map(|s| unprotect_secret(&s)),
         openvpn_path: read("openvpn"),
     }
 }
@@ -619,7 +633,7 @@ fn load_room_from(path: &Path) -> RoomConfig {
         directory: read("directory"),
         awl_path: read("awl"),
         last_room_id: read("last_room"),
-        last_room_password: read("last_password").map(|s| crate::win_util::unprotect_secret(&s)),
+        last_room_password: read("last_password").map(|s| unprotect_secret(&s)),
         nickname: read("nickname"),
     }
 }
@@ -633,7 +647,7 @@ fn save_room_to(path: &Path, cfg: &RoomConfig) -> io::Result<()> {
     w.set("room", "awl", text(cfg.awl_path.as_deref()));
     w.set("room", "last_room", text(cfg.last_room_id.as_deref()));
     w.set("room", "nickname", text(cfg.nickname.as_deref()));
-    w.set("room", "last_password", text( cfg.last_room_password .as_deref() .map(crate::win_util::protect_secret) .as_deref(), ));
+    w.set("room", "last_password", text( cfg.last_room_password .as_deref() .map(protect_secret) .as_deref(), ));
     w.flush()
 }
 
@@ -643,7 +657,7 @@ fn save_vpn_to(path: &Path, cfg: &VpnConfig) -> io::Result<()> {
     }
     let mut w = ini::writer(path);
     w.set("vpn", "config", text(cfg.config_path.as_deref()));
-    w.set("vpn", "passphrase", text( cfg.passphrase .as_deref() .map(crate::win_util::protect_secret) .as_deref(), ));
+    w.set("vpn", "passphrase", text( cfg.passphrase .as_deref() .map(protect_secret) .as_deref(), ));
     w.set("vpn", "openvpn", text(cfg.openvpn_path.as_deref()));
     w.flush()
 }
@@ -1269,7 +1283,8 @@ mod tests {
             directory: Some("https://dir.example/roomapi".into()),
             awl_path: Some("C:/tools/awl-tray.exe".into()),
             last_room_id: Some("ABCD1234".into()),
-            last_room_password: Some("pw".into()),
+            // Off Windows a password is never written (no DPAPI to protect it).
+            last_room_password: cfg!(windows).then(|| "pw".into()),
             nickname: Some("玩家一号".into()),
         };
         save_room_to(&path, &cfg).unwrap();
